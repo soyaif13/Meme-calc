@@ -1,0 +1,330 @@
+import tkinter as tk
+from tkinter import font
+import random
+import math
+import re
+
+# -------------------- MEME NUMBERS --------------------
+MEME_NUMBERS = {
+    "69": "nice 😏",
+    "420": "blaze it 🍃",
+    "666": "the number of the beast 😈",
+    "21": "what's 9+10? 😂",
+    "404": "not found",
+    "300": "THIS IS SPARTA!",
+    "0": "chillin' 🧊",
+    "67": "677777!!!!!!!!!!!!!!!!!!!!!!!🔥🔥🔥🔥🔥🔥",
+    "143": "i love you ❤️",
+    "187": "on the cops 💀",
+    "42069": "nice²",
+    "777": "lucky",
+    "808": "heartbreak 💔",
+    "1234": "countin' up"
+}
+
+# -------------------- SLANG --------------------
+SLANG_RESULTS = ["sheesh", "bussin'", "fr", "periodt", "slay", "LETS GOOOOOO"]
+
+# -------------------- STYLES --------------------
+BG = "#1e1e1e"
+BTN_BG = "#2d2d2d"
+BTN_FG = "#e0e0e0"
+ACCENT = "#6c63ff"
+ACCENT_FG = "#ffffff"
+DISPLAY_BG = "#252525"
+DISPLAY_FG = "#ffffff"
+STATUS_FG = "#888888"
+FONT_FAMILY = "Segoe UI"
+
+# -------------------- GLOBAL STATE --------------------
+last_answer = 0
+
+# -------------------- HELPERS --------------------
+def get_meme_phrase(text):
+    if text.isdigit():
+        return MEME_NUMBERS.get(text, "")
+    return ""
+
+def sanitize(expr):
+    expr = expr.replace("Ans", str(last_answer))
+    expr = expr.replace('×', '*')
+    expr = expr.replace('÷', '/')
+    expr = expr.replace('−', '-')
+    expr = expr.replace('^', '**')
+    expr = expr.replace('√', 'sqrt')
+    expr = expr.replace('∛', 'cbrt')
+    expr = expr.replace('π', 'pi')
+    return expr
+
+def _safe_dict_rad():
+    return {
+        'sin': math.sin, 'cos': math.cos, 'tan': math.tan,
+        'asin': math.asin, 'acos': math.acos, 'atan': math.atan,
+        'sinh': math.sinh, 'cosh': math.cosh, 'tanh': math.tanh,
+        'asinh': math.asinh, 'acosh': math.acosh, 'atanh': math.atanh,
+        'log': math.log10, 'ln': math.log,
+        'sqrt': math.sqrt, 'cbrt': lambda x: x ** (1 / 3),
+        'pi': math.pi, 'e': math.e,
+        'abs': abs,
+        'fact': math.factorial,
+        'nPr': lambda n, r: math.perm(n, r),
+        'nCr': lambda n, r: math.comb(n, r),
+        'exp': math.exp,
+        'pow': pow,
+    }
+
+def _safe_dict_deg():
+    d = _safe_dict_rad()
+    d['sin'] = lambda x: math.sin(math.radians(x))
+    d['cos'] = lambda x: math.cos(math.radians(x))
+    d['tan'] = lambda x: math.tan(math.radians(x))
+    d['asin'] = lambda x: math.degrees(math.asin(x))
+    d['acos'] = lambda x: math.degrees(math.acos(x))
+    d['atan'] = lambda x: math.degrees(math.atan(x))
+    return d
+
+# -------------------- GUI --------------------
+root = tk.Tk()
+root.title("calc • meme ready → scientific")
+root.geometry("500x620")
+root.resizable(False, False)
+root.configure(bg=BG)
+
+# -------------------- VARIABLES --------------------
+angle_mode = tk.StringVar(value="DEG")
+display_var = tk.StringVar()
+status_var = tk.StringVar()
+slang_clear_id = [None]   # stores the after-id for slang messages
+error_clear_id = [None]   # stores the after-id for error messages
+
+# -------------------- BUTTON HANDLER (needs access to angle_btn) --------------------
+def toggle_angle_mode():
+    if angle_mode.get() == "DEG":
+        angle_mode.set("RAD")
+    else:
+        angle_mode.set("DEG")
+    angle_btn.config(text=angle_mode.get())
+
+def update_status(meme_phrase=None, slang=None, error=None):
+    # Cancel any pending status clears
+    if slang_clear_id[0]:
+        root.after_cancel(slang_clear_id[0])
+        slang_clear_id[0] = None
+    if error_clear_id[0]:
+        root.after_cancel(error_clear_id[0])
+        error_clear_id[0] = None
+
+    if meme_phrase:
+        status_var.set(meme_phrase)
+    elif error:
+        status_var.set(error)
+        # Clear error after 2 seconds
+        error_clear_id[0] = root.after(2000, lambda: status_var.set(""))
+    elif slang:
+        status_var.set(slang)
+        # Clear slang after 1.5 seconds
+        slang_clear_id[0] = root.after(1500, lambda: status_var.set(""))
+    else:
+        status_var.set("")
+
+def click(key):
+    global last_answer
+    current = display_var.get()
+
+    if key == "C":
+        display_var.set("")
+        update_status()
+        return
+    if key == "⌫":
+        display_var.set(current[:-1])
+        meme = get_meme_phrase(display_var.get())
+        update_status(meme_phrase=meme)
+        return
+
+    if key == "=":
+        try:
+            expr = sanitize(current)
+            mode = angle_mode.get()
+            safe_dict = _safe_dict_deg() if mode == "DEG" else _safe_dict_rad()
+            result = eval(expr, {"__builtins__": None}, safe_dict)
+            if isinstance(result, float) and result == int(result):
+                result = int(result)
+            last_answer = result
+            display_str = str(result)
+            display_var.set(display_str)
+            meme = get_meme_phrase(display_str)
+            if meme:
+                update_status(meme_phrase=meme)
+            else:
+                update_status(slang=random.choice(SLANG_RESULTS))
+        except Exception:
+            display_var.set("")
+            update_status(error="math ain't mathing 🤨")
+        return
+
+    func_with_paren = [
+        "sin", "cos", "tan", "asin", "acos", "atan",
+        "log", "ln", "sqrt", "cbrt", "10^", "nPr", "nCr"
+    ]
+    if key in func_with_paren:
+        display_var.set(current + key + "(")
+        update_status()
+        return
+
+    if key == "π":
+        display_var.set(current + "π")
+        update_status()
+        return
+    if key == "e":
+        display_var.set(current + "e")
+        update_status()
+        return
+
+    if key == "x²":
+        if current and (current[-1].isdigit() or current[-1] == ')'):
+            display_var.set(current + "^(2)")
+        update_status()
+        return
+    if key == "x³":
+        if current and (current[-1].isdigit() or current[-1] == ')'):
+            display_var.set(current + "^(3)")
+        update_status()
+        return
+    if key == "x⁻¹":
+        if current and (current[-1].isdigit() or current[-1] == ')'):
+            display_var.set(current + "^(-1)")
+        update_status()
+        return
+
+    if key == "!":
+        new_expr = re.sub(r'(\d+)$', lambda m: f'fact({m.group(1)})', current)
+        if new_expr != current:
+            display_var.set(new_expr)
+        update_status()
+        return
+
+    if key == "EXP":
+        display_var.set(current + "×10^")
+        update_status()
+        return
+
+    if key == "±":
+        if current:
+            try:
+                num = float(current)
+                if num.is_integer():
+                    num = int(num)
+                display_var.set(str(-num))
+            except ValueError:
+                pass
+        update_status()
+        return
+
+    if key == "Ans":
+        display_var.set(current + "Ans")
+        update_status()
+        return
+
+    new_text = current + key
+    display_var.set(new_text)
+    meme = get_meme_phrase(new_text)
+    update_status(meme_phrase=meme)
+
+# -------------------- BUILD WIDGETS --------------------
+display_font = font.Font(family=FONT_FAMILY, size=26, weight="normal")
+btn_font = font.Font(family=FONT_FAMILY, size=12, weight="normal")
+status_font = font.Font(family=FONT_FAMILY, size=11, slant="italic")
+
+# Top frame with angle toggle
+top_frame = tk.Frame(root, bg=BG)
+top_frame.pack(fill="x", padx=15, pady=(15, 5))
+
+angle_btn = tk.Button(
+    top_frame,
+    textvariable=angle_mode,
+    font=btn_font,
+    bg=BTN_BG,
+    fg=ACCENT,
+    bd=0,
+    relief="flat",
+    command=toggle_angle_mode,
+    padx=8,
+    pady=2
+)
+angle_btn.pack(side="right", padx=(5, 0))
+
+# Display
+display_frame = tk.Frame(root, bg=BG)
+display_frame.pack(fill="x", padx=20, pady=(0, 5))
+
+display = tk.Entry(
+    display_frame,
+    textvariable=display_var,
+    font=display_font,
+    bg=DISPLAY_BG,
+    fg=DISPLAY_FG,
+    insertbackground=DISPLAY_FG,
+    bd=0,
+    relief="flat",
+    justify="right"
+)
+display.pack(fill="x", ipady=12, padx=5, pady=5)
+
+status_label = tk.Label(
+    root,
+    textvariable=status_var,
+    font=status_font,
+    bg=BG,
+    fg=STATUS_FG,
+    anchor="e"
+)
+status_label.pack(fill="x", padx=25, pady=(0, 10))
+
+# Button grid
+button_frame = tk.Frame(root, bg=BG)
+button_frame.pack(padx=10, pady=10, fill="both", expand=True)
+
+for r in range(8):
+    button_frame.rowconfigure(r, weight=1)
+for c in range(6):
+    button_frame.columnconfigure(c, weight=1)
+
+layout_specs = [
+    (0, 0, "sin", 1, 1), (0, 1, "cos", 1, 1), (0, 2, "tan", 1, 1),
+    (0, 3, "log", 1, 1), (0, 4, "ln", 1, 1), (0, 5, "π", 1, 1),
+    (1, 0, "asin", 1, 1), (1, 1, "acos", 1, 1), (1, 2, "atan", 1, 1),
+    (1, 3, "√", 1, 1), (1, 4, "x²", 1, 1), (1, 5, "x³", 1, 1),
+    (2, 0, "nPr", 1, 1), (2, 1, "nCr", 1, 1), (2, 2, "!", 1, 1),
+    (2, 3, "x⁻¹", 1, 1), (2, 4, "10^", 1, 1), (2, 5, "e", 1, 1),
+    (3, 0, "(", 1, 1), (3, 1, ")", 1, 1), (3, 2, "⌫", 1, 1),
+    (3, 3, "C", 1, 1), (3, 4, "÷", 1, 1), (3, 5, "×", 1, 1),
+    (4, 0, "7", 1, 1), (4, 1, "8", 1, 1), (4, 2, "9", 1, 1),
+    (4, 3, "−", 1, 1), (4, 4, "%", 1, 1), (4, 5, "±", 1, 1),
+    (5, 0, "4", 1, 1), (5, 1, "5", 1, 1), (5, 2, "6", 1, 1),
+    (5, 3, "+", 1, 1), (5, 4, "EXP", 1, 1), (5, 5, "^", 1, 1),
+    (6, 0, "1", 1, 1), (6, 1, "2", 1, 1), (6, 2, "3", 1, 1),
+    (6, 3, ".", 1, 1), (6, 4, "=", 2, 1),
+    (7, 0, "0", 2, 1), (7, 2, "Ans", 1, 1),
+]
+
+for (r, c, text, colspan, rowspan) in layout_specs:
+    bg = ACCENT if text == "=" else BTN_BG
+    fg = ACCENT_FG if text == "=" else BTN_FG
+    btn = tk.Button(
+        button_frame,
+        text=text,
+        font=btn_font,
+        bg=bg,
+        fg=fg,
+        activebackground="#444444",
+        activeforeground="white",
+        bd=0,
+        relief="flat",
+        padx=5,
+        pady=8,
+        command=lambda t=text: click(t)
+    )
+    btn.grid(row=r, column=c, columnspan=colspan, rowspan=rowspan,
+             sticky="nsew", padx=2, pady=2)
+
+root.mainloop()
